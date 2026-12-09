@@ -1,3 +1,11 @@
+import os
+import sys
+
+# Ensure repo root is on sys.path when running from backend/ (e.g., Vercel Services root="backend")
+_repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.db.session import Base, engine, ensure_schema_columns
