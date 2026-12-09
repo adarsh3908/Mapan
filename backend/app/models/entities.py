@@ -14,6 +14,7 @@ class Candidate(Base):
 
     id = Column(String, primary_key=True, default=generate_uuid)
     external_id = Column(String, nullable=True, index=True)
+    full_name = Column(String, nullable=True)
     consent_given = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -59,6 +60,7 @@ class Item(Base):
     item_type = Column(String, nullable=False) # 'sjt', 'forced_choice', 'likert'
     prompt = Column(Text, nullable=False)
     target_trait = Column(String, nullable=False) # e.g. 'Conscientiousness', 'Emotional Stability'
+    role_focus = Column(String, nullable=True) # Optional role differentiation tag
     options_json = Column(JSON, nullable=False) # list of options with score mappings
 
     scenario = relationship("Scenario", back_populates="items")

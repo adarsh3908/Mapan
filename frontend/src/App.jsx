@@ -16,12 +16,20 @@ export default function App() {
     setView('assessment');
   };
 
+  const handleOpenDashboard = () => {
+    setView('dashboard');
+  };
+
   return (
     <div className="app-container">
       {view === 'assessment' ? (
-        <Assessment onComplete={handleAssessmentComplete} />
+        <Assessment onComplete={handleAssessmentComplete} onViewDashboard={handleOpenDashboard} />
       ) : (
-        <Dashboard assessmentId={completedAssessmentId} onRetake={handleRetake} />
+        <Dashboard
+          assessmentId={completedAssessmentId}
+          onSelectAssessment={setCompletedAssessmentId}
+          onRetake={handleRetake}
+        />
       )}
     </div>
   );

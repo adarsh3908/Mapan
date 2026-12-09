@@ -1,0 +1,118 @@
+{
+  "timestamp_utc": "2026-12-09T04:12:11.862820",
+  "seed": 42,
+  "n_samples": 100,
+  "psychometrics": {
+    "cronbach_alpha": 0.8926,
+    "mcdonald_omega": 0.9121,
+    "convergent_validity_r": 0.8054
+  },
+  "ablation_summary": {
+    "model_1": {
+      "mean_se": 0.18,
+      "mean_faking_shift": 0.1596
+    },
+    "model_2": {
+      "mean_se": 0.0912,
+      "mean_faking_shift": 0.1281
+    },
+    "model_3": {
+      "mean_se": 0.0302,
+      "mean_faking_shift": 0.0966
+    },
+    "model_4": {
+      "mean_se": 0.0272,
+      "mean_faking_shift": 0.0696
+    },
+    "model_5": {
+      "mean_se": 0.0242,
+      "mean_faking_shift": 0.0396
+    },
+    "model_6": {
+      "mean_se": 0.0257,
+      "mean_faking_shift": 0.0957
+    },
+    "model_7": {
+      "mean_se": 0.0197,
+      "mean_faking_shift": 0.0914
+    }
+  },
+  "faking_reduction_m1_to_m7_pct": 42.72,
+  "fairness_audit": {
+    "status": "AUDITED",
+    "overall_fairness_passed": true,
+    "subgroup_breakdown": {
+      "gender": {
+        "groups": {
+          "Female": {
+            "count": 34,
+            "mean_fit_score": 81.66,
+            "std_dev": 5.0
+          },
+          "Male": {
+            "count": 33,
+            "mean_fit_score": 80.43,
+            "std_dev": 4.75
+          },
+          "Non-binary": {
+            "count": 33,
+            "mean_fit_score": 80.44,
+            "std_dev": 5.0
+          }
+        },
+        "max_score_gap": 1.22,
+        "threshold": 5.0,
+        "passed": true
+      },
+      "age_bracket": {
+        "groups": {
+          "< 25": {
+            "count": 15,
+            "mean_fit_score": 79.3,
+            "std_dev": 4.74
+          },
+          "25-34": {
+            "count": 50,
+            "mean_fit_score": 81.52,
+            "std_dev": 5.36
+          },
+          "35+": {
+            "count": 35,
+            "mean_fit_score": 80.56,
+            "std_dev": 4.21
+          }
+        },
+        "max_score_gap": 2.22,
+        "threshold": 5.0,
+        "passed": true
+      },
+      "region": {
+        "groups": {
+          "North": {
+            "count": 25,
+            "mean_fit_score": 80.73,
+            "std_dev": 5.97
+          },
+          "South": {
+            "count": 25,
+            "mean_fit_score": 79.49,
+            "std_dev": 3.42
+          },
+          "East": {
+            "count": 25,
+            "mean_fit_score": 81.83,
+            "std_dev": 4.39
+          },
+          "West": {
+            "count": 25,
+            "mean_fit_score": 81.34,
+            "std_dev": 5.33
+          }
+        },
+        "max_score_gap": 2.34,
+        "threshold": 5.0,
+        "passed": true
+      }
+    }
+  }
+}

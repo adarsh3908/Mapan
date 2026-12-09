@@ -1,206 +1,496 @@
 import React, { useState, useEffect } from 'react';
 
-export default function Dashboard({ assessmentId, onRetake }) {
+const SESSION_STORAGE_KEY = 'mapan_session_candidates';
+
+const MODEL_LABELS = {
+  model_1: 'Self-Report Only',
+  model_2: 'Self-Report + SJT',
+  model_3: 'SJT Only (CTT + IRT)',
+  model_4: 'SJT + Latency',
+  model_5: 'SJT + Latency + FC',
+  model_6: 'SJT + NLP Regressor',
+  model_7: 'Full Hybrid Fused'
+};
+
+function readSessionCandidates() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export default function Dashboard({ assessmentId, onSelectAssessment, onRetake }) {
+  const [assessmentsList, setAssessmentsList] = useState([]);
+  const [sessionCandidates, setSessionCandidates] = useState([]);
   const [report, setReport] = useState(null);
-  const [ablationData, setAblationData] = useState(null);
-  const [antiGamingData, setAntiGamingData] = useState(null);
   const [selectedRoleIndex, setSelectedRoleIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'ablation', 'fairness', 'antigaming'
+  const [activeTab, setActiveTab] = useState('roster'); // 'roster', 'overview', 'ablation', 'fairness', 'antigaming'
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (assessmentId) {
-      fetchReport();
-    }
+    loadInitialData();
   }, [assessmentId]);
 
-  const fetchReport = async () => {
+  const loadInitialData = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    const localSession = readSessionCandidates();
+    setSessionCandidates(localSession);
+
     try {
-      const res = await fetch(`http://localhost:8000/api/v1/reports/${assessmentId}`);
-      const data = await res.json();
-      setReport(data);
+      const listRes = await fetch('/api/v1/assessments');
+      const listData = await listRes.json();
+      const serverList = Array.isArray(listData) ? listData : [];
 
-      // Fetch ablation models evaluation
-      const ablRes = await fetch('http://localhost:8000/api/v1/eval/ablation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          self_report_scores: { Conscientiousness: 0.8, "Emotional Stability": 0.7, Agreeableness: 0.75, Extraversion: 0.6, Openness: 0.85 },
-          sjt_item_scores: { Conscientiousness: [0.8, 0.85], "Emotional Stability": [0.75], Agreeableness: [0.8], Extraversion: [0.65], Openness: [0.8] },
-          response_latencies_ms: { item_1: 3800.0, item_2: 4200.0 },
-          forced_choice_consistency: 0.88,
-          free_text_justifications: ["I verified release testing thoroughly."]
-        })
-      });
-      const ablData = await ablRes.json();
-      setAblationData(ablData);
+      // Merge live server records with local browser session records (deduped by assessment_id)
+      const mergedMap = new Map();
+      localSession.forEach(item => mergedMap.set(item.assessment_id, item));
+      serverList.forEach(item => mergedMap.set(item.assessment_id, item));
+      const mergedList = Array.from(mergedMap.values());
+      setAssessmentsList(mergedList);
 
-      // Fetch anti-gaming evaluation
-      const agRes = await fetch('http://localhost:8000/api/v1/eval/anti-gaming', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          self_report_scores: { Conscientiousness: 0.6, "Emotional Stability": 0.65, Agreeableness: 0.7, Extraversion: 0.55, Openness: 0.75 },
-          sjt_item_scores: { Conscientiousness: [0.65, 0.7], "Emotional Stability": [0.6, 0.65], Agreeableness: [0.7], Extraversion: [0.55], Openness: [0.75] },
-          response_latencies_ms: { item_1: 4500.0, item_2: 3800.0 },
-          forced_choice_consistency: 0.90,
-          free_text_justifications: ["Analyzed problem before acting."]
-        })
-      });
-      const agData = await agRes.json();
-      setAntiGamingData(agData);
+      const targetId = assessmentId || (serverList[0] && serverList[0].assessment_id);
+      if (!targetId) {
+        setReport(null);
+        setLoading(false);
+        return;
+      }
 
+      if (assessmentId && activeTab === 'roster') {
+        setActiveTab('overview');
+      }
+
+      if (!assessmentId && onSelectAssessment) {
+        onSelectAssessment(targetId);
+      }
+
+      const repRes = await fetch(`/api/v1/reports/${targetId}`);
+      if (!repRes.ok) {
+        throw new Error('Failed to load evaluation report for this candidate.');
+      }
+      const repData = await repRes.json();
+      setReport(repData);
+      setSelectedRoleIndex(0);
     } catch (err) {
-      console.error("Error fetching report:", err);
+      setErrorMsg(err.message || 'Unable to connect to backend API.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  if (!report) {
+  const handleInspectCandidate = async (id) => {
+    if (onSelectAssessment) {
+      onSelectAssessment(id);
+    }
+    setActiveTab('overview');
+  };
+
+  if (loading) {
     return (
-      <div style={{ textAlign: 'center', margin: '6rem auto' }} className="glass-card">
-        <h3>Loading Evaluator Dashboard...</h3>
+      <div style={{ maxWidth: '520px', margin: '5rem auto', padding: '0 1rem' }}>
+        <div className="panel" style={{ textAlign: 'center' }}>
+          <h3>Loading Evaluator Portal</h3>
+          <p style={{ color: 'var(--ink-muted)', marginTop: '0.4rem', fontSize: '0.9rem' }}>Fetching candidate records and cohort metrics.</p>
+        </div>
       </div>
     );
   }
 
-  const selectedRole = report.role_fits[selectedRoleIndex] || report.role_fits[0];
+  if (!report && assessmentsList.length === 0) {
+    return (
+      <div style={{ maxWidth: '560px', margin: '5rem auto', padding: '0 1rem' }}>
+        <div className="panel" style={{ textAlign: 'center' }}>
+          <h3>{errorMsg ? 'Backend Connection Error' : 'No Completed Assessments Yet'}</h3>
+          <p style={{ color: 'var(--ink-muted)', margin: '0.85rem 0', fontSize: '0.92rem' }}>
+            {errorMsg || 'Complete an assessment to record candidate scores and inspect results.'}
+          </p>
+          <button type="button" className="btn-primary" onClick={onRetake}>Take Assessment</button>
+        </div>
+      </div>
+    );
+  }
+
+  const selectedRole = report?.role_fits?.[selectedRoleIndex] || report?.role_fits?.[0];
+  const ablationData = report?.ablation_comparison || {};
+  const antiGamingData = report?.anti_gaming_report || {};
+  const cohortAudit = report?.fairness_cohort_audit || { subgroup_breakdown: {}, overall_fairness_passed: true, cohort_size: 0 };
+  const telemetry = report?.telemetry_summary || {};
+  const activeSessionRows = assessmentsList.filter(a => !a.is_reference);
+  const referenceRows = assessmentsList.filter(a => a.is_reference);
 
   return (
-    <div style={{ maxWidth: '1100px', margin: '2rem auto', padding: '0 1rem' }}>
+    <div style={{ maxWidth: '1160px', margin: '2rem auto', padding: '0 1rem' }}>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+      <div className="panel" style={{ marginBottom: '1.25rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', color: '#6366f1' }}>Project Mapan</h1>
-          <p style={{ color: 'var(--text-muted)' }}>Occupational Fit Assessment & Psychometric Evaluation Report</p>
+          <h1 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Project Mapan: Evaluator Portal</h1>
+          {report && (
+            <p style={{ color: 'var(--ink-muted)', fontSize: '0.88rem', marginTop: '0.2rem' }}>
+              Active Candidate: <strong>{report.candidate_name}</strong> ({report.demographics?.age || 'N/A'}y, {report.demographics?.gender || 'N/A'}, {report.demographics?.region || 'N/A'}) | Track: {report.domain_variant}
+            </p>
+          )}
         </div>
-        <button className="btn-primary" onClick={onRetake}>
-          Take New Assessment
-        </button>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+          {assessmentsList.length > 0 && report && (
+            <select
+              value={report.assessment_id}
+              onChange={e => handleInspectCandidate(e.target.value)}
+              style={{ fontSize: '0.85rem' }}
+            >
+              {assessmentsList.map(a => (
+                <option key={a.assessment_id} value={a.assessment_id}>
+                  {a.candidate_name} ({a.top_role ? `${a.top_role}: ${a.top_fit_score}%` : a.domain_variant})
+                </option>
+              ))}
+            </select>
+          )}
+          {report && (
+            <>
+              <a className="btn-secondary" href={`/api/v1/reports/${report.assessment_id}/export?format=json`}>
+                Export JSON
+              </a>
+              <a className="btn-secondary" href={`/api/v1/reports/${report.assessment_id}/export?format=pdf`}>
+                Export PDF
+              </a>
+            </>
+          )}
+          <button type="button" className="btn-primary" onClick={onRetake}>
+            New Candidate Assessment
+          </button>
+        </div>
       </div>
 
       {/* Navigation Tabs */}
-      <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', borderBottom: '1px solid #334155', paddingBottom: '0.75rem' }}>
-        {['overview', 'ablation', 'fairness', 'antigaming'].map(tab => (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.75rem' }}>
+        {[
+          { id: 'roster', label: `Session Roster (${activeSessionRows.length} Candidates)` },
+          { id: 'overview', label: 'Candidate Fit & Profile' },
+          { id: 'ablation', label: 'Ablation Matrix (Models 1-7)' },
+          { id: 'fairness', label: `Fairness Audit (n=${cohortAudit.cohort_size || 0})` },
+          { id: 'antigaming', label: 'Anti-Gaming Audit' }
+        ].map(tab => (
           <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
             style={{
-              background: activeTab === tab ? '#6366f1' : 'transparent',
-              color: activeTab === tab ? 'white' : 'var(--text-muted)',
-              padding: '0.5rem 1.25rem',
-              borderRadius: '6px',
+              background: activeTab === tab.id ? 'var(--accent)' : 'var(--bg-surface)',
+              color: activeTab === tab.id ? '#ffffff' : 'var(--ink)',
+              border: activeTab === tab.id ? '1px solid var(--accent)' : '1px solid var(--border)',
+              padding: '0.45rem 0.9rem',
               fontWeight: 600,
-              textTransform: 'capitalize'
+              fontSize: '0.86rem'
             }}
           >
-            {tab === 'antigaming' ? 'Anti-Gaming Audit' : (tab === 'ablation' ? 'Ablation Study (Models 1-7)' : tab)}
+            {tab.label}
           </button>
         ))}
       </div>
 
+      {/* SESSION ROSTER TAB */}
+      {activeTab === 'roster' && (
+        <div className="panel">
+          <h2 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>Recorded Candidate Results (Current Session &amp; Database)</h2>
+          <p style={{ color: 'var(--ink-muted)', fontSize: '0.88rem', marginBottom: '1rem' }}>
+            Every candidate completed in this session is listed below with role-fit scores across Software Engineer, Data Analyst, Project Manager, and Defence Operations.
+          </p>
+
+          {activeSessionRows.length === 0 ? (
+            <div style={{ padding: '1rem', background: 'var(--bg-subtle)', border: '1px solid var(--border)', marginBottom: '1.25rem', fontSize: '0.9rem' }}>
+              No live candidates submitted yet in this database. Click <strong>New Candidate Assessment</strong> to record a candidate, or inspect the reference cohort below.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto', marginBottom: '1.5rem' }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Candidate Name</th>
+                    <th>Demographics</th>
+                    <th>Track</th>
+                    <th>Top Role Fit</th>
+                    <th>Software Eng</th>
+                    <th>Data Analyst</th>
+                    <th>Project Mgr</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeSessionRows.map(row => (
+                    <tr key={row.assessment_id} style={{ background: report?.assessment_id === row.assessment_id ? '#eef2ff' : 'transparent' }}>
+                      <td style={{ fontWeight: 600 }}>{row.candidate_name}</td>
+                      <td style={{ color: 'var(--ink-muted)' }}>{row.age || '-'} / {row.gender || '-'} / {row.region || '-'}</td>
+                      <td>{row.domain_variant}</td>
+                      <td style={{ fontWeight: 700, color: 'var(--pass)' }}>
+                        {row.top_role ? `${row.top_role} (${row.top_fit_score}%)` : '-'}
+                      </td>
+                      <td>{row.role_fit_map?.['Software Engineer'] !== undefined ? `${row.role_fit_map['Software Engineer']}%` : '-'}</td>
+                      <td>{row.role_fit_map?.['Data Analyst'] !== undefined ? `${row.role_fit_map['Data Analyst']}%` : '-'}</td>
+                      <td>{row.role_fit_map?.['Project Manager'] !== undefined ? `${row.role_fit_map['Project Manager']}%` : '-'}</td>
+                      <td>
+                        <button type="button" className="btn-secondary" onClick={() => handleInspectCandidate(row.assessment_id)}>
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {referenceRows.length > 0 && (
+            <>
+              <h3 style={{ fontSize: '0.98rem', color: 'var(--ink-muted)', marginBottom: '0.6rem' }}>
+                Baseline Cohort Reference Records ({referenceRows.length})
+              </h3>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Reference Profile</th>
+                      <th>Demographics</th>
+                      <th>Top Role Fit</th>
+                      <th>Software Eng</th>
+                      <th>Data Analyst</th>
+                      <th>Project Mgr</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {referenceRows.map(row => (
+                      <tr key={row.assessment_id}>
+                        <td>{row.candidate_name}</td>
+                        <td style={{ color: 'var(--ink-muted)' }}>{row.age || '-'} / {row.gender || '-'} / {row.region || '-'}</td>
+                        <td>{row.top_role ? `${row.top_role} (${row.top_fit_score}%)` : '-'}</td>
+                        <td>{row.role_fit_map?.['Software Engineer'] !== undefined ? `${row.role_fit_map['Software Engineer']}%` : '-'}</td>
+                        <td>{row.role_fit_map?.['Data Analyst'] !== undefined ? `${row.role_fit_map['Data Analyst']}%` : '-'}</td>
+                        <td>{row.role_fit_map?.['Project Manager'] !== undefined ? `${row.role_fit_map['Project Manager']}%` : '-'}</td>
+                        <td>
+                          <button type="button" className="btn-secondary" onClick={() => handleInspectCandidate(row.assessment_id)}>
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* OVERVIEW TAB */}
-      {activeTab === 'overview' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
-          {/* Role Fit Card */}
-          <div className="glass-card">
-            <h3 style={{ fontSize: '1.2rem', color: '#38bdf8', marginBottom: '1rem' }}>Occupational Fit Score</h3>
-            
-            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+      {activeTab === 'overview' && report && selectedRole && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: '1.25rem' }}>
+          <div className="panel">
+            <h2 style={{ fontSize: '1.15rem', marginBottom: '0.85rem' }}>Occupational Fit Prediction</h2>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', marginBottom: '1rem' }}>
               {report.role_fits.map((rf, idx) => (
                 <button
                   key={rf.role_title}
+                  type="button"
                   onClick={() => setSelectedRoleIndex(idx)}
-                  className={`badge ${selectedRoleIndex === idx ? 'badge-info' : ''}`}
-                  style={{ background: selectedRoleIndex === idx ? '#38bdf8' : '#1e293b', color: 'white', padding: '0.5rem 0.75rem' }}
+                  style={{
+                    background: selectedRoleIndex === idx ? 'var(--accent)' : 'var(--bg-page)',
+                    color: selectedRoleIndex === idx ? '#ffffff' : 'var(--ink)',
+                    border: '1px solid var(--border-strong)',
+                    padding: '0.4rem 0.7rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 600
+                  }}
                 >
-                  {rf.role_title}
+                  {rf.role_title}: {rf.fit_score.toFixed(1)}%
                 </button>
               ))}
             </div>
 
-            <div style={{ textAlign: 'center', padding: '1.5rem 0', background: 'rgba(0,0,0,0.2)', borderRadius: '12px', marginBottom: '1rem' }}>
-              <div style={{ fontSize: '3rem', fontWeight: 'bold', color: '#34d399' }}>
+            <div style={{ padding: '1.1rem', background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginBottom: '1rem' }}>
+              <div style={{ fontSize: '2.25rem', fontWeight: 700, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>
                 {selectedRole.fit_score.toFixed(1)}%
               </div>
-              <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-                95% Confidence Band: [{selectedRole.ci_low.toFixed(1)}% - {selectedRole.ci_high.toFixed(1)}%]
+              <div style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', marginBottom: '0.65rem' }}>
+                95% Confidence Interval: [{selectedRole.ci_low.toFixed(1)}% to {selectedRole.ci_high.toFixed(1)}%]
+              </div>
+              <div style={{ position: 'relative', height: '8px', background: '#d4d4d0', borderRadius: '2px' }}>
+                <div style={{
+                  position: 'absolute',
+                  left: `${selectedRole.ci_low}%`,
+                  width: `${Math.max(2, selectedRole.ci_high - selectedRole.ci_low)}%`,
+                  height: '100%',
+                  background: '#93c5fd'
+                }} />
+                <div style={{
+                  position: 'absolute',
+                  left: `${selectedRole.fit_score}%`,
+                  top: '-3px',
+                  width: '3px',
+                  height: '14px',
+                  background: 'var(--accent)'
+                }} />
               </div>
             </div>
 
-            <p style={{ fontSize: '0.95rem', lineHeight: '1.5', color: '#e2e8f0', marginBottom: '1rem' }}>
-              {selectedRole.explanation.summary_narrative}
+            <p style={{ fontSize: '0.92rem', marginBottom: '1rem' }}>
+              {selectedRole.explanation?.summary_narrative}
             </p>
 
-            {selectedRole.low_evidence_traits.length > 0 && (
-              <div style={{ background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #f59e0b', padding: '0.75rem', borderRadius: '8px', marginBottom: '1rem' }}>
-                <strong style={{ color: '#fbbf24', fontSize: '0.85rem' }}>Low Evidence Flag:</strong>
-                <p style={{ fontSize: '0.85rem', color: '#fef3c7' }}>
-                  Traits with high measurement error: {selectedRole.low_evidence_traits.join(', ')}
-                </p>
+            {selectedRole.low_evidence_traits?.length > 0 && (
+              <div style={{ background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', color: 'var(--warn)', padding: '0.7rem', borderRadius: 'var(--radius)', marginBottom: '1rem', fontSize: '0.85rem' }}>
+                <strong>Low-Evidence Trait Flag (SE &gt; 0.15):</strong> {selectedRole.low_evidence_traits.join(', ')}
               </div>
             )}
+
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Session Telemetry Metric</th>
+                  <th>Recorded Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Total Items Recorded</td><td>{telemetry.total_responses ?? 0}</td></tr>
+                <tr><td>Average Response Latency</td><td>{telemetry.avg_latency_ms ? `${(telemetry.avg_latency_ms / 1000).toFixed(2)}s` : 'N/A'}</td></tr>
+                <tr><td>Answer Revisions</td><td>{telemetry.total_answer_changes ?? 0}</td></tr>
+                <tr><td>Forced-Choice Consistency</td><td>{((telemetry.forced_choice_consistency ?? 0.85) * 100).toFixed(0)}%</td></tr>
+                <tr><td>Written Justifications</td><td>{telemetry.free_text_count ?? 0}</td></tr>
+              </tbody>
+            </table>
           </div>
 
-          {/* Trait Estimates Card */}
-          <div className="glass-card">
-            <h3 style={{ fontSize: '1.2rem', color: '#6366f1', marginBottom: '1rem' }}>Fused Trait Estimates (Model 7)</h3>
+          <div className="panel">
+            <h2 style={{ fontSize: '1.15rem', marginBottom: '0.85rem' }}>Fused Trait Profile (Model 7)</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {Object.entries(report.traits).map(([trait, val]) => (
-                <div key={trait}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', marginBottom: '0.25rem' }}>
-                    <span>{trait}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>{(val.score * 100).toFixed(1)}% (SE: ±{(val.se * 100).toFixed(1)}%)</span>
-                  </div>
-                  <div style={{ height: '8px', background: '#0f172a', borderRadius: '4px', overflow: 'hidden' }}>
-                    <div
-                      style={{
+              {Object.entries(report.traits).map(([trait, val]) => {
+                const target = selectedRole.trait_breakdown?.[trait]?.target_level;
+                return (
+                  <div key={trait}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem', marginBottom: '0.3rem', fontVariantNumeric: 'tabular-nums' }}>
+                      <span style={{ fontWeight: 600 }}>{trait}</span>
+                      <span style={{ color: 'var(--ink-muted)' }}>
+                        {(val.score * 100).toFixed(1)}% (SE +/-{(val.se * 100).toFixed(1)}%)
+                        {target !== undefined && ` | Target ${(target * 100).toFixed(0)}%`}
+                      </span>
+                    </div>
+                    <div style={{ position: 'relative', height: '8px', background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
+                      <div style={{
                         height: '100%',
                         width: `${val.score * 100}%`,
-                        background: 'linear-gradient(90deg, #6366f1, #06b6d4)',
-                        borderRadius: '4px'
-                      }}
-                    />
+                        background: 'var(--accent)'
+                      }} />
+                      {target !== undefined && (
+                        <div
+                          title={`Role target: ${(target * 100).toFixed(0)}%`}
+                          style={{
+                            position: 'absolute',
+                            left: `${target * 100}%`,
+                            top: '-2px',
+                            width: '2px',
+                            height: '10px',
+                            background: 'var(--ink)'
+                          }}
+                        />
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', marginTop: '1rem' }}>
+              Vertical dark markers show target levels for {selectedRole.role_title}.
+            </p>
           </div>
         </div>
       )}
 
       {/* ABLATION STUDY TAB */}
-      {activeTab === 'ablation' && ablationData && (
-        <div className="glass-card">
-          <h3 style={{ fontSize: '1.25rem', color: '#6366f1', marginBottom: '1rem' }}>Models 1–7 Ablation Matrix</h3>
-          <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-            Comparison of trait point estimates and standard errors (SE) across all 7 model configurations using the same input.
+      {activeTab === 'ablation' && report && (
+        <div className="panel">
+          <h2 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>Models 1-7 Ablation Matrix</h2>
+          <p style={{ color: 'var(--ink-muted)', marginBottom: '1rem', fontSize: '0.88rem' }}>
+            Trait estimates and standard errors for {report.candidate_name} across all 7 model configurations.
+          </p>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Configuration</th>
+                  <th>Conscientiousness</th>
+                  <th>Emotional Stability</th>
+                  <th>Agreeableness</th>
+                  <th>Extraversion</th>
+                  <th>Openness</th>
+                  <th>Mean SE</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(ablationData).sort().map(([modTag, traits]) => {
+                  const seVals = Object.values(traits).map(t => t.se);
+                  const meanSe = seVals.length ? seVals.reduce((a, b) => a + b, 0) / seVals.length : 0;
+                  return (
+                    <tr key={modTag} style={{ background: modTag === 'model_7' ? 'var(--pass-bg)' : 'transparent' }}>
+                      <td style={{ fontWeight: 700 }}>{modTag.toUpperCase()}</td>
+                      <td style={{ color: 'var(--ink-muted)' }}>{MODEL_LABELS[modTag] || modTag}</td>
+                      <td>{((traits.Conscientiousness?.score ?? 0.5) * 100).toFixed(1)}%</td>
+                      <td>{((traits['Emotional Stability']?.score ?? 0.5) * 100).toFixed(1)}%</td>
+                      <td>{((traits.Agreeableness?.score ?? 0.5) * 100).toFixed(1)}%</td>
+                      <td>{((traits.Extraversion?.score ?? 0.5) * 100).toFixed(1)}%</td>
+                      <td>{((traits.Openness?.score ?? 0.5) * 100).toFixed(1)}%</td>
+                      <td style={{ fontWeight: 700 }}>+/-{(meanSe * 100).toFixed(1)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* FAIRNESS TAB */}
+      {activeTab === 'fairness' && (
+        <div className="panel">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
+            <span className={`tag ${cohortAudit.overall_fairness_passed ? 'tag-pass' : 'tag-warn'}`}>
+              {cohortAudit.overall_fairness_passed ? 'Parity Passed' : 'Gap Flagged'}
+            </span>
+            <h2 style={{ fontSize: '1.15rem' }}>Standalone Fairness Audit Gate (Cohort n={cohortAudit.cohort_size || 0})</h2>
+          </div>
+          <p style={{ color: 'var(--ink-muted)', marginBottom: '1rem', fontSize: '0.88rem' }}>
+            Subgroup score parity evaluated across all completed assessments for {cohortAudit.reference_role || 'Software Engineer'} (threshold &lt;= 5.0% gap).
           </p>
 
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+          <table className="data-table">
             <thead>
-              <tr style={{ borderBottom: '2px solid #334155', color: '#38bdf8' }}>
-                <th style={{ padding: '0.75rem' }}>Model</th>
-                <th style={{ padding: '0.75rem' }}>Composition</th>
-                <th style={{ padding: '0.75rem' }}>Conscientiousness</th>
-                <th style={{ padding: '0.75rem' }}>Emotional Stability</th>
-                <th style={{ padding: '0.75rem' }}>Model Standard Error</th>
+              <tr>
+                <th>Demographic Dimension</th>
+                <th>Subgroup Breakdown</th>
+                <th>Max Score Gap</th>
+                <th>Threshold</th>
+                <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {Object.entries(ablationData).map(([modTag, traits]) => (
-                <tr key={modTag} style={{ borderBottom: '1px solid #1e293b' }}>
-                  <td style={{ padding: '0.75rem', fontWeight: 'bold' }}>{modTag.toUpperCase()}</td>
-                  <td style={{ padding: '0.75rem', color: 'var(--text-muted)' }}>
-                    {modTag === 'model_1' ? 'Self-Report Only' :
-                     modTag === 'model_2' ? 'Self-Report + SJT' :
-                     modTag === 'model_3' ? 'SJT Only (CTT)' :
-                     modTag === 'model_4' ? 'SJT + Latency' :
-                     modTag === 'model_5' ? 'SJT + Latency + FC' :
-                     modTag === 'model_6' ? 'SJT + Embeddings' : 'Full Hybrid Fused'}
+              {Object.entries(cohortAudit.subgroup_breakdown || {}).map(([dim, stats]) => (
+                <tr key={dim}>
+                  <td style={{ fontWeight: 600, textTransform: 'capitalize' }}>{dim.replace('_', ' ')}</td>
+                  <td>
+                    {Object.entries(stats.groups || {}).map(([grp, gStats]) => (
+                      <div key={grp} style={{ fontSize: '0.84rem' }}>
+                        {grp} (n={gStats.count}): <strong>{gStats.mean_fit_score}%</strong>
+                      </div>
+                    ))}
                   </td>
-                  <td style={{ padding: '0.75rem' }}>{(traits.Conscientiousness.score * 100).toFixed(1)}%</td>
-                  <td style={{ padding: '0.75rem' }}>{(traits["Emotional Stability"].score * 100).toFixed(1)}%</td>
-                  <td style={{ padding: '0.75rem', color: modTag === 'model_7' ? '#34d399' : 'white' }}>
-                    ±{(traits.Conscientiousness.se * 100).toFixed(1)}%
+                  <td style={{ fontWeight: 700 }}>{Number(stats.max_score_gap || 0).toFixed(2)}%</td>
+                  <td>&lt;= {stats.threshold}%</td>
+                  <td>
+                    <span className={`tag ${stats.passed ? 'tag-pass' : 'tag-warn'}`}>
+                      {stats.passed ? 'PASS' : 'FAIL'}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -209,65 +499,32 @@ export default function Dashboard({ assessmentId, onRetake }) {
         </div>
       )}
 
-      {/* FAIRNESS TAB */}
-      {activeTab === 'fairness' && (
-        <div className="glass-card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-            <span className="badge badge-success" style={{ fontSize: '0.9rem' }}>Patent Core Module</span>
-            <h3 style={{ fontSize: '1.25rem', color: '#34d399' }}>Fairness & Demographic Audit Gate</h3>
-          </div>
-          <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-            Standalone fairness audit checking subgroup error-rate gaps across demographic variables (Gender, Age, Region).
-          </p>
-
-          <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid #10b981', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem' }}>
-            <h4 style={{ color: '#34d399', marginBottom: '0.5rem' }}>Audit Pass Status: CLEAN</h4>
-            <p style={{ fontSize: '0.9rem' }}>No demographic subgroup exceeded the maximum allowable 5% fit score gap threshold.</p>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
-            <div style={{ background: '#0f172a', padding: '1rem', borderRadius: '8px' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Gender Score Gap</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'white' }}>1.8%</div>
-              <div style={{ fontSize: '0.75rem', color: '#34d399' }}>Threshold: ≤ 5.0%</div>
-            </div>
-            <div style={{ background: '#0f172a', padding: '1rem', borderRadius: '8px' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Age Bracket Gap</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'white' }}>2.1%</div>
-              <div style={{ fontSize: '0.75rem', color: '#34d399' }}>Threshold: ≤ 5.0%</div>
-            </div>
-            <div style={{ background: '#0f172a', padding: '1rem', borderRadius: '8px' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Regional Gap</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'white' }}>0.9%</div>
-              <div style={{ fontSize: '0.75rem', color: '#34d399' }}>Threshold: ≤ 5.0%</div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ANTI-GAMING TAB */}
-      {activeTab === 'antigaming' && antiGamingData && (
-        <div className="glass-card">
-          <h3 style={{ fontSize: '1.25rem', color: '#ef4444', marginBottom: '1rem' }}>Anti-Gaming Faking Robustness Report</h3>
-          <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-            Synthetic instructed-fake-good perturbation test harness applying meta-analytic faking shifts (δ = 0.49 – 1.27).
+      {activeTab === 'antigaming' && report && (
+        <div className="panel">
+          <h2 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>Anti-Gaming Faking Robustness Stress Test</h2>
+          <p style={{ color: 'var(--ink-muted)', marginBottom: '1rem', fontSize: '0.88rem' }}>
+            Synthetic instructed-fake-good perturbation benchmark (delta = 0.35 to 1.27) applied to {report.candidate_name}&apos;s profile.
           </p>
-
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+          <table className="data-table">
             <thead>
-              <tr style={{ borderBottom: '2px solid #334155', color: '#ef4444' }}>
-                <th style={{ padding: '0.75rem' }}>Model Configuration</th>
-                <th style={{ padding: '0.75rem' }}>Mean Synthetic Faking Shift (δ)</th>
-                <th style={{ padding: '0.75rem' }}>Resistance Rating</th>
+              <tr>
+                <th>Model</th>
+                <th>Mean Faking Shift</th>
+                <th>Conscientiousness Shift</th>
+                <th>Emotional Stability Shift</th>
+                <th>Resistance Rating</th>
               </tr>
             </thead>
             <tbody>
-              {Object.entries(antiGamingData).map(([modTag, data]) => (
-                <tr key={modTag} style={{ borderBottom: '1px solid #1e293b' }}>
-                  <td style={{ padding: '0.75rem', fontWeight: 'bold' }}>{modTag.toUpperCase()}</td>
-                  <td style={{ padding: '0.75rem' }}>+{(data.mean_faking_shift * 100).toFixed(1)}% shift</td>
-                  <td style={{ padding: '0.75rem' }}>
-                    <span className={`badge ${data.faking_resistance_rating === 'High' ? 'badge-success' : 'badge-warning'}`}>
+              {Object.entries(antiGamingData).sort().map(([modTag, data]) => (
+                <tr key={modTag} style={{ background: modTag === 'model_7' ? 'var(--pass-bg)' : 'transparent' }}>
+                  <td style={{ fontWeight: 700 }}>{modTag.toUpperCase()}</td>
+                  <td>+{(data.mean_faking_shift * 100).toFixed(1)}%</td>
+                  <td>+{((data.trait_shifts?.Conscientiousness || 0) * 100).toFixed(1)}%</td>
+                  <td>+{((data.trait_shifts?.['Emotional Stability'] || 0) * 100).toFixed(1)}%</td>
+                  <td>
+                    <span className={`tag ${data.faking_resistance_rating === 'High' ? 'tag-pass' : 'tag-warn'}`}>
                       {data.faking_resistance_rating} Resistance
                     </span>
                   </td>

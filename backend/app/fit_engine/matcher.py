@@ -8,11 +8,13 @@ class FitEngine:
     def compute_fit(
         self,
         candidate_traits: Dict[str, Dict[str, float]],
-        role_requirements: List[Dict[str, Any]]
+        role_requirements: List[Dict[str, Any]],
+        role_affinity_score: float = None
     ) -> Dict[str, Any]:
         """
         candidate_traits: dict mapping trait_name -> {'score': float, 'se': float}
         role_requirements: list of dicts with 'trait_name', 'target_level', 'weight'
+        role_affinity_score: optional 0..1 domain-behavioral alignment for the target role
         Returns fit_score (0..100), confidence_interval_low/high, and low_evidence_traits.
         """
         if not role_requirements:
@@ -63,7 +65,13 @@ class FitEngine:
         # Normalized root mean weighted squared distance
         rms_dist = np.sqrt(weighted_dist_sq / total_weight)
         # Convert distance (0..1 scale) to fit index (0..100)
-        fit_score = float(np.clip((1.0 - rms_dist) * 100.0, 0.0, 100.0))
+        trait_fit = float(np.clip((1.0 - rms_dist) * 100.0, 0.0, 100.0))
+
+        # Blend role-specific behavioral alignment (when role-differentiating items were answered)
+        if role_affinity_score is not None:
+            fit_score = float(np.clip(0.75 * trait_fit + 0.25 * (float(role_affinity_score) * 100.0), 0.0, 100.0))
+        else:
+            fit_score = trait_fit
 
         # Error propagation into confidence interval bounds
         combined_se = np.sqrt(np.sum(se_variances)) / total_weight

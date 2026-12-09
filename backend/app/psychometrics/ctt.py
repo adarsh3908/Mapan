@@ -67,3 +67,57 @@ def compute_ctt_trait_scores(item_scores: dict, scale_reliability: float = 0.82)
         }
     
     return results
+
+
+def compute_forced_choice_consistency(
+    forced_choice_selections: list,
+    sjt_scores: dict,
+    self_report_scores: dict = None
+) -> float:
+    """
+    Computes behavioral consistency in [0.35, 1.0] by checking whether a candidate's
+    forced-choice trait preferences align with their SJT and self-report trait ranks.
+    """
+    if not forced_choice_selections:
+        return 0.85
+
+    # Compute baseline trait profile from SJT (and self-report if provided)
+    trait_profile = {}
+    for trait, vals in sjt_scores.items():
+        if vals:
+            trait_profile[trait] = float(np.mean(vals))
+    if self_report_scores:
+        for trait, val in self_report_scores.items():
+            if trait in trait_profile:
+                trait_profile[trait] = 0.65 * trait_profile[trait] + 0.35 * float(val)
+            else:
+                trait_profile[trait] = float(val)
+
+    if not trait_profile:
+        return 0.80
+
+    consistent_count = 0.0
+    total_pairs = 0
+
+    for fc in forced_choice_selections:
+        chosen = fc.get("chosen_trait")
+        unchosen = fc.get("unchosen_trait")
+        if not chosen or not unchosen:
+            continue
+        total_pairs += 1
+        c_val = trait_profile.get(chosen, 0.5)
+        u_val = trait_profile.get(unchosen, 0.5)
+        # Soft consistency credit: full credit if chosen >= unchosen - 0.05, partial if close
+        diff = c_val - u_val
+        if diff >= -0.05:
+            consistent_count += 1.0
+        elif diff >= -0.15:
+            consistent_count += 0.6
+        else:
+            consistent_count += 0.25
+
+    if total_pairs == 0:
+        return 0.85
+
+    raw_consistency = consistent_count / total_pairs
+    return round(float(np.clip(raw_consistency, 0.35, 1.0)), 4)
