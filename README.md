@@ -1,7 +1,8 @@
 # Mapan (PsychoNet Node A) 🧠🎯
 
 > **AI-Assisted, Scenario-Based Occupational Fit Assessment & Psychometric Fusion Engine**  
-> *A 7th Semester Capstone Research & Engineering Project*
+> *A 7th Semester Capstone Research & Engineering Project*  
+> **Live Deployment:** [https://mapan.vercel.app](https://mapan.vercel.app)
 
 ---
 
